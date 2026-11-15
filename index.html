@@ -37,7 +37,7 @@
     button:disabled { opacity: .5; }
     button.sub { background: #fff; color: var(--accent); border: 1px solid var(--line); }
     button.checkin-btn { min-height: 5.6em; font-size: 1.1rem; } /* 受付のボタン(2行分の高さ) */
-    button.tshirt { background: #e8780f; color: #fff; } /* Tシャツの購入アリ(オレンジ) */
+    button.tshirt { background: #e8780f; color: #fff; } /* TシャツのPICK UP(オレンジ) */
     button.cash { background: var(--red); }
     button.cash.sub { background: #fff; color: var(--red); border: 1px solid var(--red); }
     button.cash.confirm { background: #7a2414; color: #fff; }
@@ -458,14 +458,24 @@
     }
     renderPerson(p);
     // 連続受付モードで自動記録できた人は、少し見せてから次の人へ
+    // (ただし、まだ渡していないTシャツの購入がある人は、渡し忘れないよう画面を残す)
     clearTimeout(autoTimer);
-    if (res.auto && res.code === 'checked_in') {
+    if (res.auto && res.code === 'checked_in' && hasTshirtToGive(p)) {
+      $('vSub').textContent += ' ・ Tシャツをお渡しください';
+    } else if (res.auto && res.code === 'checked_in') {
       $('bar').classList.remove('hidden');
       var fill = $('barFill');
       fill.style.transition = 'none'; fill.style.width = '100%';
       requestAnimationFrame(function () { requestAnimationFrame(function () { fill.style.transition = 'width 2.5s linear'; fill.style.width = '0%'; }); });
       autoTimer = setTimeout(closeResult, 2500);
     }
+  }
+
+  // まだ渡していないTシャツの購入があるか(名簿のTシャツの列が空欄・No・なし なら購入なし)
+  function hasTshirtToGive(p) {
+    if (!p.tshirt || p.tshirt.done) return false;
+    var v = String(p.tshirt.info || '').trim();
+    return !!v && !/^(no|none|n\/a|-|—|なし|無し|不要)$/i.test(v);
   }
 
   function renderPerson(p) {
@@ -526,7 +536,7 @@
       ts.appendChild(el('div', 'lbl', 'Tシャツ' + (p.tshirt.info ? ': ' + p.tshirt.info : '')));
       if (p.tshirt.done) ts.appendChild(el('div', 'done', '✓ 受け渡し済み: ' + p.tshirt.done));
       else {
-        var tb = el('button', 'tshirt', 'Tシャツの購入アリ');
+        var tb = el('button', 'tshirt', 'PICK UP');
         tb.style.marginTop = '8px';
         tb.onclick = function () { clearTimeout(autoTimer); act({ action: 'tshirt' }, tb); };
         ts.appendChild(tb);
