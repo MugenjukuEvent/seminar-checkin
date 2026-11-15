@@ -77,12 +77,14 @@
     .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(20,22,28,.55); display: flex; align-items: flex-end; justify-content: center; }
     .sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
     .verdict { padding: 22px 18px 18px; text-align: center; color: #fff; }
-    .verdict .big { font-size: 1.9rem; font-weight: 900; line-height: 1.2; }
+    .verdict .big { font-size: 1.9rem; font-weight: 900; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .verdict .big svg { width: 1.25em; height: 1.25em; flex: none; }
     .verdict .sub { font-size: 1rem; opacity: .95; margin-top: 4px; }
     .verdict.ok { background: #2e7d4f; }
     .verdict.ng { background: #b3412f; }
     .verdict.warn { background: #b07d00; }
     .verdict.info { background: var(--accent); }
+    .verdict.done { background: #c8ecd1; color: #1e5631; } /* すでに受付済みの人(ライトグリーン) */
     .body { padding: 14px 16px 18px; }
     .name { font-size: 1.45rem; font-weight: 800; margin: 0; line-height: 1.3; }
     .meta { color: var(--muted); margin: 2px 0 10px; }
@@ -415,12 +417,15 @@
   $('num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnNum').click(); });
 
   // ===== 結果の表示 =====
-  var STATE_TEXT = { paid: '入金済み', unpaid: '未入金', na: '不参加' };
+  var STATE_TEXT = { paid: '入金済み', unpaid: '未払い', na: 'Not attending' };
   var autoTimer = null;
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function showVerdict(kind, big, sub) {
+  // 丸の中にチェックのアイコン
+  var CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>';
+  function showVerdict(kind, big, sub, icon) {
     $('verdict').className = 'verdict ' + kind;
-    $('vBig').textContent = big;
+    $('vBig').innerHTML = icon ? CHECK_ICON : '';
+    $('vBig').appendChild(document.createTextNode(big));
     $('vSub').textContent = sub || '';
     $('bar').classList.add('hidden');
   }
@@ -436,13 +441,13 @@
     var unpaid = p.fees.filter(function (f) { return f.state === 'unpaid'; });
     // 判定(空港のゲートと同じく、まず色で分かるように)
     if (res.code === 'checked_in') {
-      beep('ok'); showVerdict('ok', '✓ 受付完了', (day ? day.label : '') + (res.auto ? ' ・ 自動で記録しました' : ''));
+      beep('ok'); showVerdict('ok', '受付完了', (day ? day.label : '') + (res.auto ? ' ・ 自動で記録しました' : ''), true);
     } else if (res.code === 'cash_recorded' || res.code === 'tshirt_done') {
-      beep('ok'); showVerdict('ok', '✓ ' + TEXT[res.code], '');
+      beep('ok'); showVerdict('ok', TEXT[res.code], '', true);
     } else if (unpaid.length) {
-      beep('ng'); showVerdict('ng', '未入金があります', unpaid.map(function (f) { return f.column; }).join('、'));
+      beep('ng'); showVerdict('ng', '未払いがあります', unpaid.map(function (f) { return f.column; }).join('、'));
     } else if (rec && rec.value) {
-      beep('warn'); showVerdict('warn', 'すでに受付済み', (day ? day.label + ' ' : '') + rec.value);
+      beep('warn'); showVerdict('done', '受付完了', (day ? day.label + ' ' : '') + rec.value, true);
     } else if (res.code === 'already') {
       beep('warn'); showVerdict('warn', 'すでに記録があります', res.detail || '');
     } else {
@@ -469,9 +474,11 @@
     p.fees.forEach(function (f) {
       var row = el('div', 'fee');
       row.appendChild(el('span', 'lbl', f.column));
-      row.appendChild(el('span', 'pill ' + f.state, f.value || STATE_TEXT[f.state]));
+      // 未払い・不参加は、名簿の書き方にかかわらず決まった言葉で表示する
+      row.appendChild(el('span', 'pill ' + f.state, f.state === 'paid' ? (f.value || STATE_TEXT.paid) : STATE_TEXT[f.state]));
       if (f.state === 'unpaid' || f.state === 'na') {
-        var label0 = f.state === 'na' ? '当日参加になり、現金で受け取った' : '当日、現金で受け取った';
+        // 不参加だった人が当日参加になって払う場合は「現金での支払い」
+        var label0 = f.state === 'na' ? '現金での支払い' : '当日、現金で受け取った';
         var b = el('button', f.state === 'na' ? 'cash sub' : 'cash', label0);
         var armed = false, t = null;
         b.onclick = function () {
@@ -511,7 +518,7 @@
       ts.appendChild(el('div', 'lbl', 'Tシャツ' + (p.tshirt.info ? ': ' + p.tshirt.info : '')));
       if (p.tshirt.done) ts.appendChild(el('div', 'done', '✓ 受け渡し済み: ' + p.tshirt.done));
       else {
-        var tb = el('button', 'sub', 'Tシャツを渡した');
+        var tb = el('button', 'sub', 'Tシャツの購入アリ');
         tb.style.marginTop = '8px';
         tb.onclick = function () { clearTimeout(autoTimer); act({ action: 'tshirt' }, tb); };
         ts.appendChild(tb);
