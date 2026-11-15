@@ -79,7 +79,7 @@
     .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(20,22,28,.55); display: flex; align-items: flex-end; justify-content: center; }
     .sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
     .verdict { padding: 22px 18px 18px; text-align: center; color: #fff; }
-    .verdict .big { font-size: 1.9rem; font-weight: 900; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .verdict .big { font-size: 1.9rem; font-weight: 900; line-height: 1.2; margin-top: .5em; display: flex; align-items: center; justify-content: center; gap: 10px; }
     .verdict .big svg { width: 1.25em; height: 1.25em; flex: none; }
     .verdict .sub { font-size: 1rem; opacity: .95; margin-top: 4px; }
     .verdict.ok { background: #2e7d4f; }
@@ -93,6 +93,7 @@
     .fee { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px dashed var(--line); flex-wrap: wrap; }
     .fee .lbl { flex: 1; color: var(--muted); font-size: .92rem; }
     .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .88rem; font-weight: 700; }
+    .fee .pill { font-size: 1.1rem; padding: 4px 14px; } /* 支払いの状態を大きめに */
     .pill.paid { color: var(--ok); background: var(--ok-bg); }
     .pill.unpaid { color: var(--ng); background: var(--ng-bg); }
     .pill.na { color: var(--muted); background: #ece8e0; }
@@ -100,7 +101,7 @@
     .sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
     .done { background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 10px; font-weight: 700; text-align: center; }
     .other { font-size: .85rem; color: var(--muted); margin-top: 6px; }
-    .next { margin-top: 14px; }
+    .next { margin-top: 14px; background: #2e7d4f; color: #fff; } /* 受付完了と同じ緑 */
     .bar { height: 4px; background: rgba(255,255,255,.5); margin-top: 12px; border-radius: 4px; overflow: hidden; }
     .bar i { display: block; height: 100%; background: #fff; width: 100%; transition: width linear; }
     .msg { border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-weight: 700; }
@@ -188,7 +189,7 @@
         <div id="pFees"></div>
         <div class="sec" id="pCheckin"></div>
         <div class="sec hidden" id="pTshirt"></div>
-        <button class="sub next" id="btnNext">次の人へ</button>
+        <button class="next" id="btnNext">次の人へ</button>
       </div>
     </div>
   </div>
@@ -419,7 +420,7 @@
   $('num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnNum').click(); });
 
   // ===== 結果の表示 =====
-  var STATE_TEXT = { paid: '入金済み', unpaid: 'Not paid', na: 'Not attending' };
+  var STATE_TEXT = { paid: '入金済み', unpaid: 'Unpaid', na: 'Not attending' };
   var autoTimer = null;
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   // 丸の中にチェックのアイコン
