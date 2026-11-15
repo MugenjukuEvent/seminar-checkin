@@ -36,6 +36,8 @@
     }
     button:disabled { opacity: .5; }
     button.sub { background: #fff; color: var(--accent); border: 1px solid var(--line); }
+    button.checkin-btn { min-height: 5.6em; font-size: 1.1rem; } /* 受付のボタン(2行分の高さ) */
+    button.tshirt { background: #e8780f; color: #fff; } /* Tシャツの購入アリ(オレンジ) */
     button.cash { background: var(--red); }
     button.cash.sub { background: #fff; color: var(--red); border: 1px solid var(--red); }
     button.cash.confirm { background: #7a2414; color: #fff; }
@@ -182,7 +184,7 @@
       </div>
       <div class="body">
         <p class="name" id="pName"></p>
-        <p class="meta" id="pMeta"></p>
+        <div class="meta" id="pMeta"></div>
         <div id="pFees"></div>
         <div class="sec" id="pCheckin"></div>
         <div class="sec hidden" id="pTshirt"></div>
@@ -417,7 +419,7 @@
   $('num').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('btnNum').click(); });
 
   // ===== 結果の表示 =====
-  var STATE_TEXT = { paid: '入金済み', unpaid: '未払い', na: 'Not attending' };
+  var STATE_TEXT = { paid: '入金済み', unpaid: 'Not paid', na: 'Not attending' };
   var autoTimer = null;
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   // 丸の中にチェックのアイコン
@@ -468,7 +470,12 @@
   function renderPerson(p) {
     current = p;
     $('pName').textContent = p.name || '(名前なし)';
-    $('pMeta').textContent = [p.dojo, p.role, p.rank, p.number ? '受付番号 ' + p.number : ''].filter(Boolean).join(' ・ ');
+    // 級段位・ステータス・道場名・受付番号を、1行ずつ表示する
+    var meta = $('pMeta');
+    meta.innerHTML = '';
+    [p.rank, p.role, p.dojo, p.number ? '受付番号 ' + p.number : ''].filter(Boolean).forEach(function (t) {
+      meta.appendChild(el('div', '', t));
+    });
     var fees = $('pFees');
     fees.innerHTML = '';
     p.fees.forEach(function (f) {
@@ -478,7 +485,7 @@
       row.appendChild(el('span', 'pill ' + f.state, f.state === 'paid' ? (f.value || STATE_TEXT.paid) : STATE_TEXT[f.state]));
       if (f.state === 'unpaid' || f.state === 'na') {
         // 不参加だった人が当日参加になって払う場合は「現金での支払い」
-        var label0 = f.state === 'na' ? '現金での支払い' : '当日、現金で受け取った';
+        var label0 = f.state === 'na' ? '現金での支払い' : '現金での受け取り';
         var b = el('button', f.state === 'na' ? 'cash sub' : 'cash', label0);
         var armed = false, t = null;
         b.onclick = function () {
@@ -503,7 +510,7 @@
       var mine = p.days.filter(function (d) { return d.id === day.id; })[0];
       if (mine && mine.value) box.appendChild(el('div', 'done', '✓ ' + day.label + ' 受付済み: ' + mine.value));
       else {
-        var b = el('button', '', day.label + ' の受付をする');
+        var b = el('button', 'checkin-btn', day.label + ' の受付をする');
         b.onclick = function () { clearTimeout(autoTimer); act({ action: 'checkin', day: day.id }, b); };
         box.appendChild(b);
       }
@@ -518,7 +525,7 @@
       ts.appendChild(el('div', 'lbl', 'Tシャツ' + (p.tshirt.info ? ': ' + p.tshirt.info : '')));
       if (p.tshirt.done) ts.appendChild(el('div', 'done', '✓ 受け渡し済み: ' + p.tshirt.done));
       else {
-        var tb = el('button', 'sub', 'Tシャツの購入アリ');
+        var tb = el('button', 'tshirt', 'Tシャツの購入アリ');
         tb.style.marginTop = '8px';
         tb.onclick = function () { clearTimeout(autoTimer); act({ action: 'tshirt' }, tb); };
         ts.appendChild(tb);
