@@ -41,6 +41,14 @@
     button.cash { background: var(--red); }
     button.cash.sub { background: #fff; color: var(--red); border: 1px solid var(--red); }
     button.cash.confirm { background: #7a2414; color: #fff; }
+    .tlist { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 6px 0 8px; }
+    .titem { display: grid; grid-template-columns: 1fr 4em 4em; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 1.05rem; }
+    .titem:first-child { border-top: 0; }
+    .titem .tsize { font-weight: 800; text-align: center; }
+    .titem .tqty { font-weight: 800; text-align: right; }
+    .titem.todo { background: #fff1e0; }
+    .titem.ttotal { background: #f3efe6; font-weight: 700; color: var(--muted); }
+    .tnew { color: #b05a00; font-weight: 700; font-size: .9rem; margin-top: 6px; }
     .hidden { display: none !important; }
     .row { display: flex; gap: 8px; align-items: center; }
     .row > * { margin: 0; }
@@ -98,6 +106,11 @@
     .pill.unpaid { color: var(--ng); background: var(--ng-bg); }
     .pill.na { color: var(--muted); background: #ece8e0; }
     .fee button { flex-basis: 100%; padding: 10px; font-size: .95rem; }
+    /* だれが払ったか・パーティーの同伴者 */
+    .fee .by { flex-basis: 100%; text-align: right; color: var(--muted); font-size: .88rem; margin-top: -4px; }
+    .fee.guests { align-items: flex-start; }
+    .fee .glist { flex: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-weight: 700; text-align: right; word-break: break-word; }
+    .fee .glist .off { font-weight: 400; color: var(--muted); text-decoration: line-through; }
     .sec { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
     .done { background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 10px; font-weight: 700; text-align: center; }
     .other { font-size: .85rem; color: var(--muted); margin-top: 6px; }
@@ -108,6 +121,16 @@
     .msg.ng { background: var(--ng-bg); color: var(--ng); }
     .msg.ok { background: var(--ok-bg); color: var(--ok); }
     .msg:empty { display: none; }
+
+    /* 受付の人数・取り消し */
+    .stat { margin-top: 10px; font-size: .95rem; color: var(--muted); }
+    .stat b { color: var(--text); font-size: 1.35rem; margin: 0 2px; }
+    .stat .meter { height: 6px; background: #ece6da; border-radius: 6px; margin-top: 6px; overflow: hidden; }
+    .stat .meter i { display: block; height: 100%; background: var(--ok); width: 0; transition: width .3s; }
+    .undo-bar { display: flex; align-items: center; gap: 10px; background: #fff7e6; border: 1px solid #f0d9a8; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+    .undo-bar span { flex: 1; font-size: .9rem; }
+    .undo-bar button, button.undo { width: auto; padding: 9px 14px; background: #fff; color: var(--red); border: 1px solid var(--red); font-size: .92rem; }
+    button.undo { display: block; margin: 0 0 12px auto; }
   </style>
 </head>
 <body>
@@ -133,8 +156,10 @@
 
     <div id="main" class="hidden">
       <!-- 受付する日・連続受付モード -->
+      <div class="undo-bar hidden" id="undoBar"><span id="undoText"></span><button id="undoMain">取り消し</button></div>
       <div class="card">
         <div class="days" id="days"></div>
+        <div class="stat" id="stat"></div>
         <label class="switch">
           <span>連続受付モード<small>入金に問題がなければ、読み取っただけで受付まで記録します</small></span>
           <span class="toggle"><input type="checkbox" id="auto"><span></span></span>
@@ -184,6 +209,7 @@
         <div class="bar hidden" id="bar"><i id="barFill"></i></div>
       </div>
       <div class="body">
+        <button class="undo hidden" id="undoSheet">↶ 今の記録を取り消す</button>
         <p class="name" id="pName"></p>
         <div class="meta" id="pMeta"></div>
         <div id="pFees"></div>
@@ -219,6 +245,9 @@
     already: 'すでに記録があります',
     already_paid: 'すでに入金済みです',
     bad_day: '受付の日程が見つかりません。管理者に確認してください。',
+    undone: '取り消しました',
+    undo_expired: '取り消せる時間を過ぎました。必要ならスプレッドシートで直してください。',
+    undo_changed: 'そのあとに別の記録があったため、取り消せませんでした。スプレッドシートで確かめてください。',
     network: '通信できませんでした。電波を確かめて、もう一度お試しください。',
     server_error: 'エラーが起きました。もう一度お試しください。'
   };
@@ -323,7 +352,65 @@
       b.onclick = function () { save('checkinDay', d.id); renderDays(); };
       box.appendChild(b);
     });
+    renderStats();
   }
+
+  // ===== 受付の人数 =====
+  var stats = null;
+  function updateStats(st) { if (st) { stats = st; renderStats(); } }
+  function renderStats() {
+    var box = $('stat'), day = currentDay();
+    box.innerHTML = '';
+    var s = day && stats ? stats[day.id] : null;
+    if (!s) return;
+    box.appendChild(document.createTextNode(day.label + ' 受付済み '));
+    box.appendChild(el('b', '', String(s.done)));
+    box.appendChild(document.createTextNode(' / ' + s.total + '人'));
+    var m = el('div', 'meter'), f = el('i');
+    f.style.width = (s.total ? Math.round(s.done * 100 / s.total) : 0) + '%';
+    m.appendChild(f); box.appendChild(m);
+  }
+
+  // ===== 取り消し(記録してから約1分以内) =====
+  var lastUndo = null, undoTick = null;
+  function setUndo(u, name) {
+    if (!u) return;
+    lastUndo = { id: u.id, what: (name ? name + ' ・ ' : '') + u.what, until: Date.now() + (u.sec - 5) * 1000 };
+    clearInterval(undoTick);
+    undoTick = setInterval(renderUndo, 1000);
+    renderUndo();
+  }
+  function renderUndo() {
+    var left = lastUndo ? Math.ceil((lastUndo.until - Date.now()) / 1000) : 0;
+    if (left <= 0) { lastUndo = null; clearInterval(undoTick); }
+    $('undoBar').classList.toggle('hidden', !lastUndo);
+    $('undoSheet').classList.toggle('hidden', !lastUndo || $('overlay').classList.contains('hidden') || !current || current._undoId !== (lastUndo && lastUndo.id));
+    if (lastUndo) $('undoText').textContent = '直前の記録: ' + lastUndo.what + '(あと' + left + '秒取り消せます)';
+  }
+  async function doUndo(btn) {
+    if (!lastUndo) return;
+    clearTimeout(autoTimer);
+    btn.disabled = true;
+    var id = lastUndo.id;
+    try {
+      var res = await api({ action: 'undo', token: staffToken, id: id }, 0);
+      lastUndo = null; renderUndo();
+      updateStats(res.stats);
+      if (res.ok) {
+        beep('warn');
+        $('overlay').classList.remove('hidden'); paused = true;
+        settings = res.settings || settings; currentC = res.c;
+        clearPerson(); renderPerson(res.p);
+        showVerdict('warn', '取り消しました', res.detail || '');
+      } else {
+        beep('ng'); setMsg(res.code, 'ng');
+        if (!$('overlay').classList.contains('hidden')) showVerdict('ng', '取り消せませんでした', TEXT[res.code] || res.code);
+      }
+    } catch (e) { if (e.message !== 'expired') { beep('ng'); setMsg('network', 'ng'); } }
+    finally { btn.disabled = false; }
+  }
+  $('undoMain').onclick = function () { doUndo($('undoMain')); };
+  $('undoSheet').onclick = function () { doUndo($('undoSheet')); };
   $('auto').checked = load('autoMode') === '1';
   $('auto').onchange = function () { save('autoMode', $('auto').checked ? '1' : '0'); };
 
@@ -403,7 +490,10 @@
       if (!res.ok && !res.p) { beep('ng'); showVerdict('ng', 'エラー', TEXT[res.code] || res.code); return; }
       settings = res.settings || settings;
       currentC = res.c;
+      updateStats(res.stats);
       showResult(res);
+      if (res.undo) { current._undoId = res.undo.id; setUndo(res.undo, res.p && res.p.name); }
+      renderUndo();
     } catch (e) {
       if (e.message !== 'expired') { beep('ng'); showVerdict('ng', '通信エラー', TEXT.network); }
     }
@@ -433,6 +523,7 @@
     $('bar').classList.add('hidden');
   }
   function clearPerson() {
+    $('undoSheet').classList.add('hidden');
     ['pName', 'pMeta'].forEach(function (id) { $(id).textContent = ''; });
     ['pFees', 'pCheckin', 'pTshirt'].forEach(function (id) { $(id).innerHTML = ''; });
     $('pTshirt').classList.add('hidden');
@@ -473,9 +564,7 @@
 
   // まだ渡していないTシャツの購入があるか(名簿のTシャツの列が空欄・No・なし なら購入なし)
   function hasTshirtToGive(p) {
-    if (!p.tshirt || p.tshirt.done) return false;
-    var v = String(p.tshirt.info || '').trim();
-    return !!v && !/^(no|none|n\/a|-|—|なし|無し|不要)$/i.test(v);
+    return !!(p.tshirt && p.tshirt.remaining && p.tshirt.remaining.length);
   }
 
   function renderPerson(p) {
@@ -494,6 +583,7 @@
       row.appendChild(el('span', 'lbl', f.column));
       // 未払い・不参加は、名簿の書き方にかかわらず決まった言葉で表示する
       row.appendChild(el('span', 'pill ' + f.state, f.state === 'paid' ? (f.value || STATE_TEXT.paid) : STATE_TEXT[f.state]));
+      if (f.by) row.appendChild(el('span', 'by', f.by + ' が支払い'));
       if (f.state === 'unpaid' || f.state === 'na') {
         // 不参加だった人が当日参加になって払う場合は「現金での支払い」
         var label0 = f.state === 'na' ? '現金での支払い' : '現金での受け取り';
@@ -513,6 +603,15 @@
       }
       fees.appendChild(row);
     });
+    // パーティーの同伴者(名簿にいない人)。線で消してある人は「参加しない」
+    if (p.guests && p.guests.length) {
+      var gr = el('div', 'fee guests');
+      gr.appendChild(el('span', 'lbl', '同伴者(' + p.guests.filter(function (g) { return !g.off; }).length + '人)'));
+      var gl = el('span', 'glist');
+      p.guests.forEach(function (g) { gl.appendChild(el('span', g.off ? 'off' : '', g.name + (g.off ? '(参加しない)' : ''))); });
+      gr.appendChild(gl);
+      fees.appendChild(gr);
+    }
 
     var box = $('pCheckin');
     box.innerHTML = '';
@@ -533,9 +632,36 @@
     ts.innerHTML = '';
     ts.classList.toggle('hidden', !p.tshirt);
     if (p.tshirt) {
-      ts.appendChild(el('div', 'lbl', 'Tシャツ' + (p.tshirt.info ? ': ' + p.tshirt.info : '')));
-      if (p.tshirt.done) ts.appendChild(el('div', 'done', '✓ 受け渡し済み: ' + p.tshirt.done));
-      else {
+      var T = p.tshirt;
+      var items = T.items || [];
+      ts.appendChild(el('div', 'lbl', 'Tシャツ'));
+      if (items.length) {
+        // 種類・サイズ・枚数の一覧(まだ渡していない分は強調)
+        var left = {};
+        (T.remaining || []).forEach(function (r) { left[(r.type + '|' + r.size).toLowerCase()] = r.qty; });
+        var table = el('div', 'tlist');
+        items.forEach(function (i) {
+          var r = el('div', 'titem' + (left[(i.type + '|' + i.size).toLowerCase()] ? ' todo' : ''));
+          r.appendChild(el('span', 'ttype', i.type || '—'));
+          r.appendChild(el('span', 'tsize', i.size || '—'));
+          r.appendChild(el('span', 'tqty', i.qty + '枚'));
+          table.appendChild(r);
+        });
+        var tot = el('div', 'titem ttotal');
+        tot.appendChild(el('span', 'ttype', '合計'));
+        tot.appendChild(el('span', 'tsize', ''));
+        tot.appendChild(el('span', 'tqty', T.total + '枚'));
+        table.appendChild(tot);
+        ts.appendChild(table);
+      } else if (T.info) {
+        ts.appendChild(el('div', 'other', T.info));
+      }
+      var needPick = items.length ? (T.remaining || []).length > 0 : !T.done;
+      if (T.done) {
+        ts.appendChild(el('div', 'done', '✓ 受け渡し済み: ' + T.done));
+        if (needPick) ts.appendChild(el('div', 'tnew', '追加の注文があります(強調している分をお渡しください)'));
+      }
+      if (needPick) {
         var tb = el('button', 'tshirt', 'PICK UP');
         tb.style.marginTop = '8px';
         tb.onclick = function () { clearTimeout(autoTimer); act({ action: 'tshirt' }, tb); };
@@ -551,7 +677,12 @@
     body.c = currentC;
     try {
       var res = await api(body, 0);
-      if (res.p) { settings = res.settings || settings; showResult(res); }
+      updateStats(res.stats);
+      if (res.p) {
+        settings = res.settings || settings; showResult(res);
+        if (res.undo) { current._undoId = res.undo.id; setUndo(res.undo, res.p.name); }
+        renderUndo();
+      }
       else { beep('ng'); showVerdict('ng', 'エラー', TEXT[res.code] || res.code); }
     } catch (e) {
       if (e.message === 'expired') return;
@@ -565,6 +696,7 @@
     clearTimeout(autoTimer);
     $('overlay').classList.add('hidden');
     paused = false;
+    renderUndo();
   }
   $('btnNext').onclick = closeResult;
 
@@ -597,6 +729,7 @@
       var res = await api({ action: 'search', token: staffToken, q: '' }, 2);
       if (!res.ok) { setMsg(res.code, 'ng'); return; }
       settings = res.settings;
+      stats = res.stats || null;
       showMain(res.staff);
       renderDays();
     } catch (e) { if (e.message !== 'expired') setMsg('network', 'ng'); }
